@@ -6,6 +6,8 @@ import './McpSettings.css'
 
 interface McpSettingsProps {
   servers: McpServerConfig[]
+  confirmWrites: boolean
+  onToggleConfirmWrites: (enabled: boolean) => void
   /** 用函数式更新，避免同一批里连续改两项时互相覆盖 */
   onChange: (updater: (servers: McpServerConfig[]) => McpServerConfig[]) => void
 }
@@ -93,7 +95,12 @@ function toForm(server: McpServerConfig): ServerForm {
   }
 }
 
-function McpSettings({ servers, onChange }: McpSettingsProps): React.JSX.Element {
+function McpSettings({
+  servers,
+  confirmWrites,
+  onToggleConfirmWrites,
+  onChange
+}: McpSettingsProps): React.JSX.Element {
   const [statuses, setStatuses] = useState<McpServerStatus[]>([])
   const [statusTick, setStatusTick] = useState(0)
   const [form, setForm] = useState<ServerForm | null>(null)
@@ -214,9 +221,12 @@ function McpSettings({ servers, onChange }: McpSettingsProps): React.JSX.Element
     }
     if (existing?.preset) {
       next.preset = existing.preset
-      next.command = existing.command
-      next.args = existing.args
-      if (existing.allowedDirs) next.allowedDirs = existing.allowedDirs
+      if (existing.preset === 'filesystem') {
+        // 如果用户编辑了参数里的目录，尝试同步回 allowedDirs；否则沿用原允许目录
+        const pkgIdx = next.args.findIndex((arg) => arg.includes('server-filesystem'))
+        const parsedDirs = pkgIdx >= 0 ? next.args.slice(pkgIdx + 1) : []
+        next.allowedDirs = parsedDirs.length > 0 ? parsedDirs : (existing.allowedDirs ?? [])
+      }
     }
 
     onChange((list) =>
@@ -226,11 +236,34 @@ function McpSettings({ servers, onChange }: McpSettingsProps): React.JSX.Element
   }
 
   return (
-    <section className="settings__section">
-      <h2 className="settings__section-title">MCP 服务</h2>
-      <p className="settings__section-desc">
-        开启后，聊天时模型可以调用这些服务读写文件、运行命令。只读操作直接执行；写文件、删文件、跑命令会先弹窗让你确认。改完点右上角“保存”生效。
-      </p>
+    <div className="settings-panel">
+      <div className="settings-panel__intro">
+        <h2 className="settings-panel__title">MCP 工具服务</h2>
+        <p className="settings-panel__desc">
+          开启后模型可在对话中调用本机工具读写文件与执行命令，所有改动自动保存并同步连接。
+        </p>
+      </div>
+
+      <div className="settings-card">
+        <div className="settings__row">
+          <div>
+            <div className="settings__row-label">写操作前弹窗确认</div>
+            <div className="settings__row-hint">
+              关闭后写文件、删文件与运行命令将直接执行；开启时也可在弹窗里选「本次运行不再询问」
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={confirmWrites}
+            aria-label="写操作前弹窗确认"
+            className={`switch${confirmWrites ? ' switch--on' : ''}`}
+            onClick={() => onToggleConfirmWrites(!confirmWrites)}
+          >
+            <span className="switch__knob" />
+          </button>
+        </div>
+      </div>
 
       <div className="mcp">
         {servers.length === 0 ? (
@@ -292,7 +325,9 @@ function McpSettings({ servers, onChange }: McpSettingsProps): React.JSX.Element
                   {server.enabled
                     ? status?.connected
                       ? `已连接 · ${status.toolCount} 个工具`
-                      : (status?.error ?? '未连接')
+                      : status?.connecting
+                        ? '连接中…'
+                        : (status?.error ?? '未连接')
                     : '已关闭'}
                 </span>
                 <div className="mcp__row-actions">
@@ -376,7 +411,9 @@ function McpSettings({ servers, onChange }: McpSettingsProps): React.JSX.Element
                   <textarea
                     className="settings__textarea mcp__textarea"
                     rows={3}
-                    placeholder={'-y\n@modelcontextprotocol/server-filesystem@2.4.1\nD:\\AEROAI'}
+                    placeholder={
+                      '-y\n@modelcontextprotocol/server-filesystem@2.4.1\nC:\\Users\\YourName\\Desktop'
+                    }
                     value={form.argsText}
                     onChange={(event) => setForm({ ...form, argsText: event.target.value })}
                   />
@@ -409,21 +446,25 @@ function McpSettings({ servers, onChange }: McpSettingsProps): React.JSX.Element
             {formError ? <p className="mcp__result mcp__result--error">{formError}</p> : null}
 
             <div className="mcp__form-actions">
-              <button type="button" className="settings__save" onClick={submitForm}>
-                {form.id ? '保存修改' : '添加'}
+              <button
+                type="button"
+                className="settings-btn settings-btn--primary"
+                onClick={submitForm}
+              >
+                {form.id ? '保存修改' : '添加服务'}
               </button>
-              <button type="button" className="settings__back" onClick={() => setForm(null)}>
+              <button type="button" className="settings-btn" onClick={() => setForm(null)}>
                 取消
               </button>
             </div>
           </div>
         ) : (
           <button type="button" className="mcp__add" onClick={() => openForm()}>
-            添加服务
+            + 添加自定义 MCP 服务
           </button>
         )}
       </div>
-    </section>
+    </div>
   )
 }
 

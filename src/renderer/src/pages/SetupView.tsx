@@ -173,7 +173,7 @@ function SetupView({ phase, error, onReady, onRetry }: SetupViewProps): React.JS
           <div className="setup__body">
             <h1 className="setup__title">首次使用，先准备模型</h1>
             <p className="setup__desc">
-              AERO AI 用本机的 Ollama 运行 Qwen3.5-9B 模型。模型文件约 6.83
+              AERO AI 用本机的 Ollama 运行 Aero 1 Illusion 模型。模型文件约 6.83
               GB，只需准备一次，之后每次打开直接进聊天。
             </p>
 

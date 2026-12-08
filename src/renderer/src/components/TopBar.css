@@ -1,10 +1,11 @@
+/* 无分割线透明顶栏：浮在画布最上方 */
 .topbar {
   display: flex;
   flex: 0 0 var(--topbar-height);
   align-items: center;
   gap: 10px;
   height: var(--topbar-height);
-  padding: 0 8px 0 16px;
+  padding: 0 12px 0 20px;
   -webkit-app-region: drag;
 }
 
@@ -12,27 +13,48 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .model-pill {
   display: flex;
-  max-width: 420px;
-  height: 38px;
+  max-width: 340px;
+  height: 34px;
   align-items: center;
   gap: 8px;
-  padding: 0 14px;
+  padding: 0 10px 0 13px;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--bg-elevated);
+  box-shadow: var(--glass-highlight);
   color: var(--text-1);
-  font-size: 13px;
-  transition: filter 140ms ease;
+  font-size: 12.5px;
+  font-weight: 500;
+  transition:
+    background-color 180ms var(--ease-spring),
+    border-color 180ms var(--ease-spring),
+    transform 180ms var(--ease-spring);
   -webkit-app-region: no-drag;
 }
 
 .model-pill:hover {
-  filter: brightness(1.1);
+  border-color: var(--accent-border);
+  background: var(--bg-surface);
+  transform: translateY(-1px);
+}
+
+.model-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--status-green);
+  box-shadow: var(--status-dot-glow);
+  flex-shrink: 0;
+}
+
+.model-pill__dot--offline {
+  background: var(--text-3);
+  box-shadow: none;
 }
 
 .model-pill__name {
@@ -41,63 +63,48 @@
   white-space: nowrap;
 }
 
-.model-pill__chevron {
-  color: var(--text-2);
-}
-
-.status-pill {
-  display: flex;
-  height: 34px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
+.model-pill__tag {
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: var(--bg-elevated);
+  background: var(--bg-hover);
   color: var(--text-2);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-.status-pill__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--status-green);
-  box-shadow: var(--status-dot-glow);
+  font-size: 11px;
+  font-weight: 400;
+  flex-shrink: 0;
 }
 
 .window-controls {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   margin-left: auto;
   -webkit-app-region: no-drag;
 }
 
 .window-controls__btn {
   display: flex;
-  width: 40px;
+  width: 32px;
   height: 32px;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: 10px;
   color: var(--text-2);
   transition:
-    background-color 140ms ease,
-    color 140ms ease;
+    background-color 160ms var(--ease-spring),
+    color 160ms ease,
+    transform 140ms var(--ease-spring);
 }
 
 .window-controls__btn:hover {
-  background: var(--bg-elevated);
+  background: var(--bg-hover);
   color: var(--text-1);
 }
 
 .window-controls__btn:active {
-  filter: brightness(0.92);
+  transform: scale(0.92);
 }
 
 .window-controls__btn--close:hover {
   background: var(--danger);
-  color: var(--text-1);
+  color: var(--text-on-accent);
 }

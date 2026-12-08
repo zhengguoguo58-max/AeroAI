@@ -97,8 +97,14 @@ async function startBundledOllama(): Promise<OllamaRuntimeStatus> {
     cwd: dirname(executable),
     windowsHide: true,
     stdio: 'ignore',
-    // 只给子进程指定监听地址与模型仓库；其余环境变量原样继承
-    env: { ...process.env, OLLAMA_HOST: `${OLLAMA_HOST}:${OLLAMA_PORT}`, OLLAMA_MODELS: modelsDir }
+    // 开启 Flash Attention 与 q8_0 KV Cache 量化：大幅降低显存占用，让 8GB 显卡尽量 100% GPU 推理
+    env: {
+      ...process.env,
+      OLLAMA_HOST: `${OLLAMA_HOST}:${OLLAMA_PORT}`,
+      OLLAMA_MODELS: modelsDir,
+      OLLAMA_FLASH_ATTENTION: process.env.OLLAMA_FLASH_ATTENTION ?? '1',
+      OLLAMA_KV_CACHE_TYPE: process.env.OLLAMA_KV_CACHE_TYPE ?? 'q8_0'
+    }
   })
 
   bundledProcess = child

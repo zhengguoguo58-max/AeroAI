@@ -7,6 +7,7 @@ import type {
   DataLocationInfo,
   DownloadOutcome,
   DownloadProgress,
+  HardwareProfile,
   McpCallOutcome,
   McpServerConfig,
   McpServerStatus,
@@ -19,7 +20,8 @@ import type {
   PickGgufOutcome,
   PickLocationOutcome,
   Settings,
-  SetupInfo
+  SetupInfo,
+  SystemPaths
 } from '../shared/types'
 
 // 渲染进程可用的能力：窗口控制 + 对话历史 + 设置 + 选文件 + 本地模型服务 + 数据存储位置，
@@ -42,6 +44,10 @@ const api = {
   },
   files: {
     pickTextFile: (): Promise<PickFileOutcome> => ipcRenderer.invoke('files:pick')
+  },
+  system: {
+    paths: (): Promise<SystemPaths> => ipcRenderer.invoke('system:paths'),
+    hardware: (): Promise<HardwareProfile> => ipcRenderer.invoke('system:hardware')
   },
   // MCP：工具清单与执行都在主进程；写操作由主进程弹确认框
   mcp: {

@@ -7,6 +7,7 @@ import icon from '../../resources/icon.png?asset'
 import { listConversations, removeConversation, saveConversation } from './conversations'
 import { readSettings, writeSettings } from './settings'
 import { pickTextFile } from './files'
+import { detectHardwareProfile } from './hardware'
 import { ensureOllama, stopBundledOllama } from './ollama'
 import {
   DATA_DIR_NAME,
@@ -28,10 +29,11 @@ import {
   closeAllMcp,
   getMcpStatuses,
   listMcpTools,
+  setMcpConfirmWrites,
   syncMcpServers,
   testMcpServer
 } from './mcp'
-import type { Conversation, McpServerConfig, Settings } from '../shared/types'
+import type { Conversation, McpServerConfig, Settings, SystemPaths } from '../shared/types'
 
 // 打包后不用 file://（Origin 为 null 会被 Ollama 403），改用自定义 app:// 标准协议
 const APP_SCHEME = 'app'
@@ -89,9 +91,9 @@ function createWindow(): void {
     minHeight: 640,
     show: false,
     frame: false,
-    backgroundColor: '#0B0D12',
+    backgroundColor: '#10131D',
     autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
+    ...(process.platform !== 'darwin' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -167,6 +169,7 @@ function registerSettingsIpc(): void {
 
   ipcMain.handle('settings:save', async (_event, settings: Partial<Settings>) => {
     const saved = await writeSettings(settings)
+    setMcpConfirmWrites(saved.mcpConfirmWrites)
     syncMcpServers(saved.mcpServers)
     return saved
   })
@@ -193,6 +196,28 @@ function registerMcpIpc(): void {
     if (result.canceled || result.filePaths.length === 0) return null
     return result.filePaths[0]
   })
+}
+
+// 本机常用目录：运行时由系统 API 动态获取，适配任意用户电脑（含 D 盘迁移 / OneDrive 桌面）
+function readSystemPaths(): SystemPaths {
+  const safePath = (name: 'home' | 'desktop' | 'documents' | 'downloads'): string => {
+    try {
+      return app.getPath(name)
+    } catch {
+      return ''
+    }
+  }
+  return {
+    home: safePath('home'),
+    desktop: safePath('desktop'),
+    documents: safePath('documents'),
+    downloads: safePath('downloads')
+  }
+}
+
+function registerSystemIpc(): void {
+  ipcMain.handle('system:paths', () => readSystemPaths())
+  ipcMain.handle('system:hardware', () => detectHardwareProfile())
 }
 
 // 附件：只开一个“选文件并读出文本”的通道
@@ -254,6 +279,7 @@ app.whenReady().then(() => {
   registerConversationIpc()
   registerSettingsIpc()
   registerMcpIpc()
+  registerSystemIpc()
   registerFileIpc()
   registerOllamaIpc()
   registerDataLocationIpc()
@@ -262,6 +288,7 @@ app.whenReady().then(() => {
 
   // 启动时按设置里的 MCP 配置建立连接（默认两个预置服务都是关闭的，不会拉起任何进程）
   void readSettings().then((settings) => {
+    setMcpConfirmWrites(settings.mcpConfirmWrites)
     syncMcpServers(settings.mcpServers)
   })
 

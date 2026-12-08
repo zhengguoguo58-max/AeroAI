@@ -2,11 +2,10 @@
 // 所有 MCP 进程与网络访问都留在主进程，界面只通过 IPC 拿工具清单与执行结果。
 import { app, BrowserWindow, dialog } from 'electron'
 import { spawn } from 'child_process'
+import { existsSync } from 'fs'
+import { homedir } from 'os'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import {
-  StdioClientTransport,
-  getDefaultEnvironment
-} from '@modelcontextprotocol/sdk/client/stdio.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { MCP_DESKTOP_COMMANDER_PACKAGE, MCP_FILESYSTEM_PACKAGE } from '../shared/types'
 import type {
@@ -51,15 +50,24 @@ interface ToolIndexEntry {
 
 const CONNECT_TIMEOUT_MS = 90000
 const LIST_TOOLS_TIMEOUT_MS = 20000
+// 聊天发消息前最多等正在启动的 MCP 这么久，绝不因为某个服务卡死拖住对话
+const CHAT_TOOL_WAIT_MS = 2500
 const CALL_TIMEOUT_MS = 120000
 // 单个工具结果最多带给模型这么多字符：本地模型上下文 8192 token，太长会整次请求失败
 const MAX_RESULT_CHARS = 12000
-// 全部工具定义（名字 + 描述 + 参数）的字符预算，超出就压缩描述、必要时少给几个
-const MAX_TOOL_PAYLOAD_CHARS = 24000
-const TOOL_DESCRIPTION_CHARS = 280
+// 全部工具定义（名字 + 描述 + 参数）的字符预算，压紧后给长文留出充足上下文
+const MAX_TOOL_PAYLOAD_CHARS = 12000
+const TOOL_DESCRIPTION_CHARS = 120
 
 const states = new Map<string, ServerState>()
 const exposedIndex = new Map<string, ToolIndexEntry>()
+let confirmWritesEnabled = true
+let sessionAutoApprove = false
+
+export function setMcpConfirmWrites(enabled: boolean): void {
+  confirmWritesEnabled = enabled
+  if (enabled) sessionAutoApprove = false
+}
 
 // 只读工具名录：MCP 工具声明了 readOnlyHint 时以声明为准，否则按名字判断。
 // 没把握的一律当写操作处理，走确认弹窗。
@@ -135,10 +143,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   })
 }
 
-/** filesystem 预置的允许目录直接决定启动参数；其余服务按用户填的命令与参数启动 */
+/** 继承宿主完整环境变量（保留 Windows 的 ComSpec/PATHEXT/nvm 等），再叠加用户自定义项 */
+function buildProcessEnv(extra: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === 'string') env[key] = value
+  }
+  return { ...env, ...extra }
+}
+
+/** filesystem 预置的允许目录直接决定启动参数；目录不存在时自动兜底到用户主目录 */
 function launchCommand(config: McpServerConfig): { command: string; args: string[] } {
   if (config.preset === 'filesystem') {
-    const dirs = config.allowedDirs?.length ? config.allowedDirs : ['D:\\AEROAI']
+    const validDirs = (config.allowedDirs ?? []).filter((dir) => existsSync(dir))
+    const dirs = validDirs.length > 0 ? validDirs : [homedir()]
     return { command: config.command || 'npx', args: ['-y', MCP_FILESYSTEM_PACKAGE, ...dirs] }
   }
   if (config.preset === 'desktop-commander') {
@@ -193,7 +211,7 @@ function compactSchema(schema: unknown): Record<string, unknown> {
       next.items = { type: typeof items.type === 'string' ? items.type : 'string' }
     }
     if (typeof property.description === 'string') {
-      next.description = property.description.replace(/\s+/g, ' ').slice(0, 120)
+      next.description = property.description.replace(/\s+/g, ' ').slice(0, 60)
     }
     if (property.default !== undefined) next.default = property.default
     compactProperties[key] = next
@@ -261,7 +279,7 @@ function createTransport(state: ServerState): StdioClientTransport | StreamableH
   const transport = new StdioClientTransport({
     command,
     args,
-    env: { ...getDefaultEnvironment(), ...config.env },
+    env: buildProcessEnv(config.env),
     cwd: app.getPath('userData'),
     stderr: 'pipe'
   })
@@ -279,6 +297,7 @@ async function connectState(state: ServerState): Promise<void> {
     const client = new Client({ name: 'aero-ai', version: app.getVersion() })
     let transport: StdioClientTransport | StreamableHTTPClientTransport | null = null
     state.error = undefined
+    broadcastStatus()
     try {
       transport = createTransport(state)
       await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, '连接 MCP 服务')
@@ -382,6 +401,7 @@ export function getMcpStatuses(): McpServerStatus[] {
     id: state.config.id,
     name: state.config.name,
     connected: state.client !== null,
+    connecting: state.connecting !== null,
     toolCount: state.tools.length,
     error: state.config.enabled ? state.error : undefined
   }))
@@ -394,10 +414,25 @@ function broadcastStatus(): void {
   }
 }
 
-/** 汇总所有已启用服务的工具；连不上的服务不会拖住聊天，只是少一组工具 */
+/** 汇总所有已启用服务的工具；未就绪的服务后台连接，最多短等 2.5 秒绝不拖死聊天 */
 export async function listMcpTools(): Promise<McpToolInfo[]> {
-  const enabled = [...states.values()].filter((state) => state.config.enabled)
-  await Promise.all(enabled.map((state) => connectState(state).catch(() => undefined)))
+  const enabled = [...states.values()].filter((state) => state.config.enabled && !state.closed)
+  const pending: Promise<void>[] = []
+  for (const state of enabled) {
+    if (state.client) continue
+    if (!state.connecting && !state.reconnectTimer) {
+      void connectState(state)
+    }
+    if (state.connecting) {
+      pending.push(
+        Promise.race([
+          state.connecting.catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, CHAT_TOOL_WAIT_MS))
+        ])
+      )
+    }
+  }
+  if (pending.length > 0) await Promise.all(pending)
 
   exposedIndex.clear()
   const result: McpToolInfo[] = []
@@ -521,18 +556,19 @@ function previewArgs(args: Record<string, unknown>): string {
   return text
 }
 
-/** 写文件、删文件、跑命令之前必须让用户确认；只读操作直接执行 */
+/** 写文件、删文件、跑命令之前按设置弹窗确认；只读操作或已开启免确认时直接执行 */
 async function confirmWrite(
   window: BrowserWindow | null,
   entry: ToolIndexEntry,
   args: Record<string, unknown>
 ): Promise<boolean> {
+  if (!confirmWritesEnabled || sessionAutoApprove) return true
   const parent = window && !window.isDestroyed() ? window : BrowserWindow.getAllWindows()[0]
   const options = {
     type: 'warning' as const,
-    buttons: ['允许一次', '取消'],
-    defaultId: 1,
-    cancelId: 1,
+    buttons: ['允许一次', '本次运行不再询问', '取消'],
+    defaultId: 0,
+    cancelId: 2,
     noLink: true,
     title: 'AERO AI 请求执行操作',
     message: `允许「${entry.state.config.name}」执行 ${entry.toolName}？`,
@@ -541,6 +577,10 @@ async function confirmWrite(
   const result = parent
     ? await dialog.showMessageBox(parent, options)
     : await dialog.showMessageBox(options)
+  if (result.response === 1) {
+    sessionAutoApprove = true
+    return true
+  }
   return result.response === 0
 }
 
@@ -587,12 +627,16 @@ export async function callMcpTool(
     return await run()
   } catch (error) {
     const message = friendlyError(error)
-    // 连接断了的场景重连一次再试；已经执行成功的调用不会走到这里
-    if (/连接已断开|Connection closed|Not connected|Transport closed/i.test(message)) {
+    // 连接断了的场景重连一次再试；如果服务已被停用或删除，绝不强行复活
+    if (
+      !state.closed &&
+      state.config.enabled &&
+      states.get(state.config.id) === state &&
+      /连接已断开|Connection closed|Not connected|Transport closed/i.test(message)
+    ) {
       state.client = null
       state.tools = []
       try {
-        state.closed = false
         await connectState(state)
         return await run()
       } catch (retryError) {
@@ -607,4 +651,5 @@ export function closeAllMcp(): void {
   for (const state of states.values()) disposeState(state)
   states.clear()
   exposedIndex.clear()
+  sessionAutoApprove = false
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Sidebar from './components/Sidebar'
+import SplashScreen from './components/SplashScreen'
 import TopBar from './components/TopBar'
 import WelcomeView from './components/WelcomeView'
 import ChatView from './components/ChatView'
@@ -7,14 +8,14 @@ import Composer from './components/Composer'
 import SettingsView from './pages/SettingsView'
 import SetupView from './pages/SetupView'
 import type { SetupPhase } from './pages/SetupView'
-import { chatStream, checkOllamaConnection } from './services/ollama'
+import { chatStream, checkOllamaConnection, warmupModel } from './services/ollama'
 import type { OllamaMessage } from './services/ollama'
 import { listConversations, removeConversation, saveConversation } from './services/storage'
 import { loadSettings, persistSettings } from './services/settings'
 import { pickTextFile } from './services/files'
 import { ensureOllama } from './services/setup'
 import { callMcpTool, listMcpTools } from './services/mcp'
-import { DEFAULT_SETTINGS } from './types'
+import { DEFAULT_SETTINGS, DEFAULT_SYSTEM_PROMPT } from './types'
 import type {
   ChatMessage,
   ConnectionStatus,
@@ -22,7 +23,8 @@ import type {
   Settings,
   StoredAttachment,
   StoredMessage,
-  StoredToolCall
+  StoredToolCall,
+  SystemPaths
 } from './types'
 
 let seed = 0
@@ -97,21 +99,105 @@ function shortText(text: string, max: number): string {
 /** 一轮对话最多连续执行几次工具，防止模型原地打转 */
 const MAX_TOOL_ROUNDS = 6
 
-/** 有工具时强调必须真的调用，失败或拒绝要如实说 */
-const TOOL_GUIDE =
-  '你是 AERO AI，一个跑在这台 Windows 电脑上的本地助手，已经接入了 MCP 工具。需要真实文件内容、目录列表或命令输出时，先调用对应工具拿到结果再回答；工具调用失败或被用户拒绝时，如实说明，不要编造结果。'
+/** 有工具时强调必须真的调用，并动态附带当前电脑的真实常用目录 */
+function buildToolGuide(paths: SystemPaths | null): string {
+  const lines = [
+    '工具能力：当前对话已接入 MCP 本地工具。需要查看真实目录/文件、执行复制/移动/创建/删除/修改或运行命令时，必须在本轮实际调用工具并收到成功结果后才能回答“已完成”。',
+    '严禁假装执行：包括“再复制一份”“再来一次”这类追问，只要本轮没有实际调用工具，就绝对禁止声称已经复制、创建、修改或删除了任何文件，也禁止编造未查证的文件名。复制 PDF、图片、文档等文件时，优先调用命令工具执行 PowerShell Copy-Item 保证文件完整，不要用 write_pdf 替代文件复制；工具调用失败或被用户拒绝时，如实说明。'
+  ]
+  if (paths) {
+    const entries = [
+      paths.desktop ? `桌面：${paths.desktop}` : '',
+      paths.documents ? `文档：${paths.documents}` : '',
+      paths.downloads ? `下载：${paths.downloads}` : '',
+      paths.home ? `用户主目录：${paths.home}` : ''
+    ].filter(Boolean)
+    if (entries.length > 0) {
+      lines.push(
+        `当前电脑真实目录（请直接使用，不要猜测 Public 或 Administrator 路径）：${entries.join('；')}。若指定的子文件夹或文件一次未找到，先列出其上一级真实目录核对准确名称再回答。`
+      )
+    }
+  }
+  return lines.join('\n')
+}
 
-/** 没有工具时必须明说做不到，避免模型编造（描述性写法，模型不会复读） */
+/** 没有工具时只在涉及本机操作时才提示，日常对话不主动提 MCP */
 const NO_TOOL_GUIDE =
-  '你是 AERO AI，一个跑在这台 Windows 电脑上的本地助手。这次对话没有接入任何工具，因此你无法读取文件、查看目录或运行命令。遇到这类请求时，坦白说明现在做不到，并提示用户去设置页开启 MCP 服务；不要猜测或编造文件列表与命令输出。'
+  '工具能力：当前对话未接入任何 MCP 本地工具，因此暂时无法直接读取本机文件、查看目录或执行系统命令。只有当用户请求这类本机操作时，才坦白说明做不到并提示前往设置页开启 MCP 服务，不要编造文件列表或命令输出；日常问答无需主动提及 MCP。'
 
-/** 带附件时把文件名和全文拼进请求内容；界面气泡仍只显示用户输入的文字 */
+/** 组装用户消息内容（带附件时拼入附件全文） */
 function requestContent(message: ChatMessage): string {
   if (!message.attachment) return message.content
   const suffix = message.attachment.truncated ? '（原文超过 200KB，仅取前 200KB）' : ''
   const header = `【附件：${message.attachment.name}${suffix}】`
   const body = `${header}\n${message.attachment.content}\n\n${message.content}`
   return body.trim()
+}
+
+/**
+ * 将历史对话还原为 Ollama 原生多轮消息格式：
+ * 包含工具调用的历史助手消息，必须还原为 assistant(tool_calls) -> tool -> assistant(正文)，
+ * 否则本地模型在第二轮会模仿纯文本直接声称“已完成”而不触发真正的工具调用。
+ */
+function buildOllamaHistory(
+  history: ChatMessage[],
+  mcpTools: Array<{ name: string; serverName: string; toolName: string }>
+): OllamaMessage[] {
+  const result: OllamaMessage[] = []
+  for (const message of history) {
+    if (message.role === 'assistant' && message.tools && message.tools.length > 0) {
+      const toolCalls = message.tools.map((tool) => {
+        const matched =
+          tool.exposedName ??
+          mcpTools.find(
+            (item) => item.toolName === tool.toolName && item.serverName === tool.serverName
+          )?.name ??
+          mcpTools.find((item) => item.toolName === tool.toolName)?.name ??
+          tool.toolName
+        return {
+          exposedName: matched,
+          call: {
+            function: {
+              name: matched,
+              arguments: parseToolArgs(tool.args)
+            }
+          },
+          tool
+        }
+      })
+
+      result.push({
+        role: 'assistant',
+        content: '',
+        tool_calls: toolCalls.map((item) => item.call)
+      })
+
+      for (const item of toolCalls) {
+        const fallback =
+          item.tool.status === 'ok'
+            ? '执行成功'
+            : item.tool.status === 'denied'
+              ? '工具调用被用户拒绝'
+              : '工具调用失败'
+        result.push({
+          role: 'tool',
+          tool_name: item.exposedName,
+          content: item.tool.detail || fallback
+        })
+      }
+
+      if (message.content.trim()) {
+        result.push({ role: 'assistant', content: message.content })
+      }
+      continue
+    }
+
+    result.push({
+      role: message.role,
+      content: requestContent(message)
+    })
+  }
+  return result
 }
 
 function App(): React.JSX.Element {
@@ -125,9 +211,42 @@ function App(): React.JSX.Element {
   const [connection, setConnection] = useState<ConnectionStatus>('checking')
   const [boot, setBoot] = useState<BootPhase>('starting')
   const [bootError, setBootError] = useState<string | null>(null)
+  const [showSplash, setShowSplash] = useState(true)
+  const [splashExiting, setSplashExiting] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    const saved = window.localStorage.getItem('aero-ai-theme')
+    return saved === 'light' ? 'light' : 'dark'
+  })
+  const activeIdRef = useRef<string | null>(null)
+  const streamsRef = useRef<Map<string, { controller: AbortController; messages: ChatMessage[] }>>(
+    new Map()
+  )
+  const systemPathsRef = useRef<SystemPaths | null>(null)
+  const bootStartedAtRef = useRef<number | null>(null)
+
+  const patchStreamMessages = useCallback(
+    (conversationId: string, updater: (prev: ChatMessage[]) => ChatMessage[]): void => {
+      const entry = streamsRef.current.get(conversationId)
+      if (entry) {
+        entry.messages = updater(entry.messages)
+      }
+      if (activeIdRef.current === conversationId) {
+        setMessages((prev) => updater(prev))
+      }
+    },
+    []
+  )
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    window.localStorage.setItem('aero-ai-theme', theme)
+  }, [theme])
+
+  const handleToggleTheme = useCallback((): void => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+  }, [])
 
   const refreshConnection = useCallback(async (): Promise<void> => {
     setConnection('checking')
@@ -154,6 +273,9 @@ function App(): React.JSX.Element {
     const status = await checkOllamaConnection(loaded.ollamaUrl, loaded.model)
     setConnection(status)
     setBoot(status === 'model-missing' ? 'setup' : 'ready')
+    if (status === 'online') {
+      void warmupModel(loaded.ollamaUrl, loaded.model, loaded.num_ctx)
+    }
   }, [])
 
   // 启动时：走一遍启动流程，同时读历史（放到下一个任务里跑，避免渲染期间连锁 setState）
@@ -165,6 +287,12 @@ function App(): React.JSX.Element {
     void listConversations().then((list) => {
       if (!cancelled) setConversations(list)
     })
+    void window.api.system
+      .paths()
+      .then((paths) => {
+        if (!cancelled) systemPathsRef.current = paths
+      })
+      .catch(() => undefined)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
@@ -172,9 +300,10 @@ function App(): React.JSX.Element {
   }, [bootstrap])
 
   const handleNewChat = useCallback((): void => {
-    abortRef.current?.abort()
+    activeIdRef.current = null
     setActive(null)
     setMessages([])
+    setIsGenerating(false)
     setError(null)
     setAttachment(null)
     setAttachmentError(null)
@@ -204,7 +333,19 @@ function App(): React.JSX.Element {
       title: (lastUser.content || lastUser.attachment?.name || '新对话').slice(0, 20),
       createdAt: Date.now()
     }
+    activeIdRef.current = conversation.id
     if (!active) setActive(conversation)
+
+    // 提问瞬间先落盘到侧边栏，避免中途切去别的历史对话时当前对话“消失”
+    void saveConversation({
+      id: conversation.id,
+      title: conversation.title,
+      createdAt: conversation.createdAt,
+      updatedAt: Date.now(),
+      messages: history.map(toStoredMessage)
+    })
+      .then((list) => setConversations(list))
+      .catch(() => undefined)
 
     const assistantId = createId('m')
     const assistantMessage: ChatMessage = {
@@ -215,21 +356,23 @@ function App(): React.JSX.Element {
       time: Date.now()
     }
 
-    setError(null)
-    setMessages([...history, assistantMessage])
-    setIsGenerating(true)
-
+    const initialMessages = [...history, assistantMessage]
     const controller = new AbortController()
-    abortRef.current = controller
+    streamsRef.current.set(conversation.id, { controller, messages: initialMessages })
+
+    setError(null)
+    setMessages(initialMessages)
+    setIsGenerating(true)
 
     const reply = { content: '', thinking: '' }
     const toolActivities: StoredToolCall[] = []
     let completed = false
+    let truncatedByLength = false
 
     // 工具调用的界面状态：先插一条“运行中”，执行完再改成功/失败/已拒绝
     const pushTool = (activity: StoredToolCall): void => {
       toolActivities.push(activity)
-      setMessages((previous) =>
+      patchStreamMessages(conversation.id, (previous) =>
         previous.map((message) =>
           message.id === assistantId
             ? { ...message, tools: [...(message.tools ?? []), activity] }
@@ -241,7 +384,7 @@ function App(): React.JSX.Element {
     const patchTool = (id: string, patch: Partial<StoredToolCall>): void => {
       const target = toolActivities.find((activity) => activity.id === id)
       if (target) Object.assign(target, patch)
-      setMessages((previous) =>
+      patchStreamMessages(conversation.id, (previous) =>
         previous.map((message) =>
           message.id === assistantId && message.tools
             ? {
@@ -267,15 +410,13 @@ function App(): React.JSX.Element {
         }
       }))
 
-      const chatMessages: OllamaMessage[] = history.map((message) => ({
-        role: message.role,
-        content: requestContent(message)
-      }))
+      const chatMessages: OllamaMessage[] = buildOllamaHistory(history, mcpTools)
 
-      // 工具可用性与提示词保持一致：没有工具时明确告诉模型做不到
+      // 基础身份指令 + 工具能力说明一并发送，避免 Ollama 的 system 消息覆盖 Modelfile 身份
+      const basePrompt = settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT
       const systemPrompt = [
-        settings.systemPrompt.trim(),
-        tools.length > 0 ? TOOL_GUIDE : NO_TOOL_GUIDE
+        basePrompt,
+        tools.length > 0 ? buildToolGuide(systemPathsRef.current) : NO_TOOL_GUIDE
       ]
         .filter(Boolean)
         .join('\n\n')
@@ -283,7 +424,7 @@ function App(): React.JSX.Element {
       for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
         if (round === MAX_TOOL_ROUNDS) {
           reply.content += '\n\n（工具已经连续调用 6 次，先停在这里。可以继续追问。）'
-          setMessages((previous) =>
+          patchStreamMessages(conversation.id, (previous) =>
             previous.map((message) =>
               message.id === assistantId
                 ? {
@@ -297,7 +438,10 @@ function App(): React.JSX.Element {
           break
         }
 
-        const toolCalls = await chatStream({
+        let roundContent = ''
+        let needsRoundBreak = round > 0 && reply.content.trim().length > 0
+
+        const { toolCalls, doneReason } = await chatStream({
           baseUrl: settings.ollamaUrl,
           model: settings.model,
           systemPrompt,
@@ -313,18 +457,22 @@ function App(): React.JSX.Element {
           tools: tools.length > 0 ? tools : undefined,
           signal: controller.signal,
           onContent: (chunk) => {
-            reply.content += chunk
-            setMessages((previous) =>
+            const prefix = needsRoundBreak && chunk.trim().length > 0 ? '\n\n' : ''
+            if (prefix) needsRoundBreak = false
+            const piece = prefix + chunk
+            roundContent += chunk
+            reply.content += piece
+            patchStreamMessages(conversation.id, (previous) =>
               previous.map((message) =>
                 message.id === assistantId
-                  ? { ...message, content: message.content + chunk }
+                  ? { ...message, content: message.content + piece }
                   : message
               )
             )
           },
           onThinking: (chunk) => {
             reply.thinking += chunk
-            setMessages((previous) =>
+            patchStreamMessages(conversation.id, (previous) =>
               previous.map((message) =>
                 message.id === assistantId
                   ? { ...message, thinking: message.thinking + chunk }
@@ -334,9 +482,12 @@ function App(): React.JSX.Element {
           }
         })
 
-        if (toolCalls.length === 0) break
+        if (toolCalls.length === 0) {
+          if (doneReason === 'length') truncatedByLength = true
+          break
+        }
 
-        chatMessages.push({ role: 'assistant', content: '', tool_calls: toolCalls })
+        chatMessages.push({ role: 'assistant', content: roundContent, tool_calls: toolCalls })
 
         for (const call of toolCalls) {
           const definition = mcpTools.find((tool) => tool.name === call.function.name)
@@ -345,6 +496,7 @@ function App(): React.JSX.Element {
             id: createId('t'),
             serverName: definition?.serverName ?? 'MCP',
             toolName: definition?.toolName ?? call.function.name,
+            exposedName: call.function.name,
             args: shortText(JSON.stringify(args), 200),
             status: 'running'
           }
@@ -384,7 +536,7 @@ function App(): React.JSX.Element {
 
       completed = true
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && activeIdRef.current === conversation.id) {
         const detail = error instanceof Error ? error.message : ''
         setError(
           detail.startsWith('Ollama 请求失败')
@@ -394,11 +546,24 @@ function App(): React.JSX.Element {
         void refreshConnection()
       }
     } finally {
-      if (abortRef.current === controller) abortRef.current = null
-      setIsGenerating(false)
+      if (streamsRef.current.get(conversation.id)?.controller === controller) {
+        streamsRef.current.delete(conversation.id)
+      }
+      if (activeIdRef.current === conversation.id) {
+        setIsGenerating(false)
+      }
+
+      // 触及长度上限：标记 truncated，界面展示“已达长度上限”与“继续生成”按钮
+      if (completed && truncatedByLength && activeIdRef.current === conversation.id) {
+        setMessages((previous) =>
+          previous.map((message) =>
+            message.id === assistantId ? { ...message, truncated: true } : message
+          )
+        )
+      }
 
       // 中断或失败：保留已生成文字和工具记录并标注“已中断”；什么都没有就整条移除
-      if (!completed) {
+      if (!completed && activeIdRef.current === conversation.id) {
         setMessages((previous) =>
           previous.flatMap((message) => {
             if (message.id !== assistantId) return [message]
@@ -432,7 +597,7 @@ function App(): React.JSX.Element {
           })
           setConversations(list)
         } catch {
-          setError('对话历史保存失败')
+          if (activeIdRef.current === conversation.id) setError('对话历史保存失败')
         }
       }
     }
@@ -470,6 +635,131 @@ function App(): React.JSX.Element {
     void runGeneration(messages.slice(0, lastUserIndex + 1))
   }
 
+  // 继续生成：无缝接着最后一条未写完的助手回复继续往下写
+  const handleContinue = async (): Promise<void> => {
+    if (isGenerating || messages.length === 0) return
+    const last = messages[messages.length - 1]
+    if (last.role !== 'assistant' || !last.content.trim()) return
+
+    const assistantId = last.id
+    const prefixMessages = messages.slice(0, -1)
+    const conversation: ActiveConversation = active ?? {
+      id: createId('c'),
+      title: '继续对话',
+      createdAt: Date.now()
+    }
+    activeIdRef.current = conversation.id
+    if (!active) setActive(conversation)
+
+    const initialMessages = messages.map((message) =>
+      message.id === assistantId ? { ...message, truncated: false, interrupted: false } : message
+    )
+    const controller = new AbortController()
+    streamsRef.current.set(conversation.id, { controller, messages: initialMessages })
+
+    setError(null)
+    setIsGenerating(true)
+    setMessages(initialMessages)
+
+    let appended = ''
+    let completed = false
+    let truncatedByLength = false
+
+    try {
+      const mcpTools = await listMcpTools().catch(() => [])
+      const basePrompt = settings.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT
+      const chatMessages: OllamaMessage[] = [
+        ...buildOllamaHistory(messages, mcpTools),
+        {
+          role: 'user',
+          content: '请紧接上面最后一句直接继续往下写，不要重复前面已经写过的内容，也不要加开场白。'
+        }
+      ]
+
+      const { doneReason } = await chatStream({
+        baseUrl: settings.ollamaUrl,
+        model: settings.model,
+        systemPrompt: basePrompt,
+        think: settings.think,
+        thinkLevel: settings.thinkLevel,
+        options: {
+          temperature: settings.temperature,
+          top_p: settings.top_p,
+          top_k: settings.top_k,
+          num_ctx: settings.num_ctx
+        },
+        messages: chatMessages,
+        signal: controller.signal,
+        onContent: (chunk) => {
+          appended += chunk
+          patchStreamMessages(conversation.id, (previous) =>
+            previous.map((message) =>
+              message.id === assistantId
+                ? { ...message, content: message.content + chunk }
+                : message
+            )
+          )
+        },
+        onThinking: () => undefined
+      })
+
+      if (doneReason === 'length') truncatedByLength = true
+      completed = true
+    } catch (error) {
+      if (!controller.signal.aborted && activeIdRef.current === conversation.id) {
+        const detail = error instanceof Error ? error.message : ''
+        setError(
+          detail.startsWith('Ollama 请求失败')
+            ? detail
+            : '与 Ollama 的连接中断，请确认 Ollama 正在运行'
+        )
+        void refreshConnection()
+      }
+    } finally {
+      if (streamsRef.current.get(conversation.id)?.controller === controller) {
+        streamsRef.current.delete(conversation.id)
+      }
+      if (activeIdRef.current === conversation.id) {
+        setIsGenerating(false)
+      }
+
+      if (completed && truncatedByLength && activeIdRef.current === conversation.id) {
+        setMessages((previous) =>
+          previous.map((message) =>
+            message.id === assistantId ? { ...message, truncated: true } : message
+          )
+        )
+      } else if (!completed && activeIdRef.current === conversation.id) {
+        setMessages((previous) =>
+          previous.map((message) =>
+            message.id === assistantId ? { ...message, interrupted: true } : message
+          )
+        )
+      }
+
+      if (appended) {
+        const storedMessages = prefixMessages.map(toStoredMessage)
+        storedMessages.push({
+          ...toStoredMessage(last),
+          content: last.content + appended,
+          time: Date.now()
+        })
+        try {
+          const list = await saveConversation({
+            id: conversation.id,
+            title: conversation.title,
+            createdAt: conversation.createdAt,
+            updatedAt: Date.now(),
+            messages: storedMessages
+          })
+          setConversations(list)
+        } catch {
+          if (activeIdRef.current === conversation.id) setError('对话历史保存失败')
+        }
+      }
+    }
+  }
+
   const handlePickFile = async (): Promise<void> => {
     const outcome = await pickTextFile()
     if (outcome.error) {
@@ -487,24 +777,34 @@ function App(): React.JSX.Element {
   }
 
   const handleSelectConversation = (conversation: Conversation): void => {
-    abortRef.current?.abort()
+    activeIdRef.current = conversation.id
     setPage('chat')
     setActive({
       id: conversation.id,
       title: conversation.title,
       createdAt: conversation.createdAt
     })
-    setMessages(toChatMessages(conversation))
+    const running = streamsRef.current.get(conversation.id)
+    if (running) {
+      setMessages(running.messages)
+      setIsGenerating(true)
+    } else {
+      setMessages(toChatMessages(conversation))
+      setIsGenerating(false)
+    }
     setError(null)
   }
 
   const handleDeleteConversation = async (id: string): Promise<void> => {
+    streamsRef.current.get(id)?.controller.abort()
+    streamsRef.current.delete(id)
     const list = await removeConversation(id)
     setConversations(list)
     if (active?.id === id) {
-      abortRef.current?.abort()
+      activeIdRef.current = null
       setActive(null)
       setMessages([])
+      setIsGenerating(false)
       setError(null)
     }
   }
@@ -521,9 +821,34 @@ function App(): React.JSX.Element {
   }
 
   const openSettings = (): void => {
-    abortRef.current?.abort()
     setPage('settings')
   }
+
+  // 开机动画退场：最短展示 1150ms 保证动画完整优雅，随后平滑淡出衔接到主界面
+  useEffect(() => {
+    if (boot === 'starting') {
+      bootStartedAtRef.current = Date.now()
+      return
+    }
+    if (!showSplash) return
+
+    const startedAt = bootStartedAtRef.current ?? Date.now()
+    const elapsed = Date.now() - startedAt
+    const holdMs = Math.max(0, 1150 - elapsed)
+    let hideTimer: number | null = null
+    const exitTimer = window.setTimeout(() => {
+      setSplashExiting(true)
+      hideTimer = window.setTimeout(() => {
+        setShowSplash(false)
+        setSplashExiting(false)
+      }, 420)
+    }, holdMs)
+
+    return () => {
+      window.clearTimeout(exitTimer)
+      if (hideTimer !== null) window.clearTimeout(hideTimer)
+    }
+  }, [boot, showSplash])
 
   // 首次设置完成：模型已在 Ollama 里，重新探活一次再进聊天
   const handleSetupReady = useCallback(async (): Promise<void> => {
@@ -533,7 +858,15 @@ function App(): React.JSX.Element {
 
   const view = page === 'settings' ? 'settings' : messages.length > 0 ? 'chat' : 'welcome'
 
-  // 启动中 / 服务起不来 / 模型缺失：整窗显示启动页或首次设置页
+  // 启动中：展示开机动画；服务起不来或模型缺失则进入首次设置页
+  if (boot === 'starting') {
+    return (
+      <div className="app-shell">
+        <SplashScreen exiting={false} />
+      </div>
+    )
+  }
+
   if (boot !== 'ready') {
     return (
       <div className="app-shell">
@@ -547,17 +880,21 @@ function App(): React.JSX.Element {
             void bootstrap()
           }}
         />
+        {showSplash ? <SplashScreen exiting={splashExiting} /> : null}
       </div>
     )
   }
 
   return (
     <div className="app-shell">
+      {showSplash ? <SplashScreen exiting={splashExiting} /> : null}
       <Sidebar
         status={connection}
         conversations={conversations}
         activeId={active?.id ?? null}
         settingsActive={page === 'settings'}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onNewChat={handleNewChat}
         onSelectConversation={handleSelectConversation}
         onDeleteConversation={(id) => {
@@ -566,7 +903,11 @@ function App(): React.JSX.Element {
         onOpenSettings={openSettings}
       />
       <section className="main-area">
-        <TopBar displayName={settings.displayName} />
+        <TopBar
+          displayName={settings.displayName}
+          status={connection}
+          onOpenSettings={openSettings}
+        />
         <div className={`main-area__body main-area__body--${view}`}>
           {view === 'settings' ? (
             <SettingsView
@@ -580,6 +921,9 @@ function App(): React.JSX.Element {
               isGenerating={isGenerating}
               error={error}
               onRegenerate={handleRegenerate}
+              onContinue={() => {
+                void handleContinue()
+              }}
             />
           ) : (
             <WelcomeView
@@ -587,21 +931,30 @@ function App(): React.JSX.Element {
               onRetry={() => {
                 void refreshConnection()
               }}
+              onQuickPrompt={(prompt) => {
+                void handleSend(prompt)
+              }}
             />
           )}
         </div>
         {view === 'settings' ? null : (
-          <Composer
-            isGenerating={isGenerating}
-            attachment={attachment}
-            attachmentError={attachmentError}
-            onSend={handleSend}
-            onStop={() => abortRef.current?.abort()}
-            onPickFile={() => {
-              void handlePickFile()
-            }}
-            onRemoveAttachment={() => setAttachment(null)}
-          />
+          <div className="composer-dock">
+            <Composer
+              isGenerating={isGenerating}
+              attachment={attachment}
+              attachmentError={attachmentError}
+              onSend={handleSend}
+              onStop={() => {
+                if (activeIdRef.current) {
+                  streamsRef.current.get(activeIdRef.current)?.controller.abort()
+                }
+              }}
+              onPickFile={() => {
+                void handlePickFile()
+              }}
+              onRemoveAttachment={() => setAttachment(null)}
+            />
+          </div>
         )}
       </section>
     </div>

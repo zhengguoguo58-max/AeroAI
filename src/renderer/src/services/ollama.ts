@@ -76,6 +76,12 @@ interface ChatStreamChunk {
   }
   error?: string
   done?: boolean
+  done_reason?: string
+}
+
+export interface ChatStreamResult {
+  toolCalls: OllamaToolCall[]
+  doneReason?: string
 }
 
 export function trimBaseUrl(url: string): string {
@@ -149,7 +155,8 @@ function handleLine(
   line: string,
   onContent: (chunk: string) => void,
   onThinking: (chunk: string) => void,
-  toolCalls: Map<number, PendingToolCall>
+  toolCalls: Map<number, PendingToolCall>,
+  meta: { doneReason?: string }
 ): void {
   let chunk: ChatStreamChunk
   try {
@@ -164,6 +171,27 @@ function handleLine(
   if (chunk.message?.thinking) onThinking(chunk.message.thinking)
   if (Array.isArray(chunk.message?.tool_calls)) {
     mergeToolCalls(toolCalls, chunk.message.tool_calls)
+  }
+  if (chunk.done && typeof chunk.done_reason === 'string') {
+    meta.doneReason = chunk.done_reason
+  }
+}
+
+/** 静默预热：软件就绪后提前把模型按当前 num_ctx 加载进显存，首条消息秒吐字 */
+export async function warmupModel(baseUrl: string, model: string, numCtx: number): Promise<void> {
+  try {
+    await fetch(`${trimBaseUrl(baseUrl)}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages: [],
+        keep_alive: '30m',
+        options: { num_ctx: numCtx }
+      })
+    })
+  } catch {
+    // 预热失败不影响正常使用
   }
 }
 
@@ -184,7 +212,7 @@ export async function chatStream({
   signal,
   onContent,
   onThinking
-}: ChatStreamOptions): Promise<OllamaToolCall[]> {
+}: ChatStreamOptions): Promise<ChatStreamResult> {
   const prompt = systemPrompt.trim()
   const requestMessages: OllamaMessage[] = prompt
     ? [{ role: 'system', content: prompt }, ...messages]
@@ -194,8 +222,10 @@ export async function chatStream({
     model,
     messages: requestMessages,
     stream: true,
+    keep_alive: '30m',
     think: think ? thinkLevel : false,
-    options
+    // 显式设 num_predict=-1：不人为限制输出长度，直到模型自然写完或触及 num_ctx
+    options: { ...options, num_predict: -1 }
   }
   if (tools && tools.length > 0) body.tools = tools
 
@@ -226,11 +256,12 @@ export async function chatStream({
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   const toolCalls = new Map<number, PendingToolCall>()
+  const meta: { doneReason?: string } = {}
   let buffer = ''
 
   const flush = (text: string): void => {
     const line = text.trim()
-    if (line) handleLine(line, onContent, onThinking, toolCalls)
+    if (line) handleLine(line, onContent, onThinking, toolCalls, meta)
   }
 
   for (;;) {
@@ -248,8 +279,11 @@ export async function chatStream({
   buffer += decoder.decode()
   flush(buffer)
 
-  return [...toolCalls.entries()]
-    .sort(([left], [right]) => left - right)
-    .filter(([, call]) => call.name !== '')
-    .map(([, call]) => ({ function: { name: call.name, arguments: call.args ?? {} } }))
+  return {
+    toolCalls: [...toolCalls.entries()]
+      .sort(([left], [right]) => left - right)
+      .filter(([, call]) => call.name !== '')
+      .map(([, call]) => ({ function: { name: call.name, arguments: call.args ?? {} } })),
+    doneReason: meta.doneReason
+  }
 }

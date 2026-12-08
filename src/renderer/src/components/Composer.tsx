@@ -13,8 +13,8 @@ interface ComposerProps {
 }
 
 const LINE_HEIGHT = 24
-const MAX_ROWS = 5
-const MAX_HEIGHT = LINE_HEIGHT * MAX_ROWS + 16
+const COMPACT_MAX_HEIGHT = LINE_HEIGHT * 6 + 8
+const EXPANDED_MAX_HEIGHT = LINE_HEIGHT * 12 + 8
 
 function Composer({
   isGenerating,
@@ -26,15 +26,22 @@ function Composer({
   onRemoveAttachment
 }: ComposerProps): React.JSX.Element {
   const [value, setValue] = useState('')
+  const [expanded, setExpanded] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  // 输入框最多自动长到 5 行，再多就内部滚动
+  const canSend = Boolean(value.trim() || attachment)
+
+  // 自动增高：普通模式最多 6 行，展开模式最多 12 行
   useEffect(() => {
     const textarea = textareaRef.current
     if (!textarea) return
+    const maxHeight = expanded ? EXPANDED_MAX_HEIGHT : COMPACT_MAX_HEIGHT
     textarea.style.height = 'auto'
-    textarea.style.height = `${Math.min(textarea.scrollHeight, MAX_HEIGHT)}px`
-  }, [value])
+    const nextHeight = expanded
+      ? Math.max(140, Math.min(textarea.scrollHeight, maxHeight))
+      : Math.min(textarea.scrollHeight, maxHeight)
+    textarea.style.height = `${nextHeight}px`
+  }, [value, expanded])
 
   const handleSend = (): void => {
     const text = value.trim()
@@ -42,6 +49,7 @@ function Composer({
     if (!text && !attachment) return
     onSend(text)
     setValue('')
+    setExpanded(false)
   }
 
   // Enter 发送，Shift+Enter 换行；中文输入法组字时不发送
@@ -52,7 +60,7 @@ function Composer({
   }
 
   return (
-    <div className="composer">
+    <div className={`composer${expanded ? ' composer--expanded' : ''}`}>
       {attachment ? (
         <div className="composer__attachment">
           <svg
@@ -61,7 +69,7 @@ function Composer({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.5"
+            strokeWidth="1.6"
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
@@ -97,73 +105,28 @@ function Composer({
 
       {attachmentError ? <p className="composer__error">{attachmentError}</p> : null}
 
-      <div className="composer__row">
-        <button
-          type="button"
-          className="composer__icon-btn"
-          aria-label="添加附件"
-          onClick={onPickFile}
-        >
-          <svg
-            width="19"
-            height="19"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l8.57-8.57a4 4 0 0 1 5.66 5.66l-8.58 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-          </svg>
-        </button>
+      <textarea
+        ref={textareaRef}
+        className="composer__input"
+        rows={1}
+        placeholder="输入你的问题，按 Enter 发送..."
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={handleKeyDown}
+      />
 
-        <textarea
-          ref={textareaRef}
-          className="composer__input"
-          rows={1}
-          placeholder="输入你的问题..."
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          onKeyDown={handleKeyDown}
-        />
-
-        <button type="button" className="composer__icon-btn" aria-label="展开编辑">
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M8 3H5a2 2 0 0 0-2 2v3" />
-            <path d="M16 3h3a2 2 0 0 1 2 2v3" />
-            <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-            <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
-          </svg>
-        </button>
-
-        {isGenerating ? (
+      <div className="composer__toolbar">
+        <div className="composer__tools-left">
           <button
             type="button"
-            className="composer__send composer__send--stop"
-            aria-label="停止生成"
-            onClick={onStop}
+            className="composer__icon-btn"
+            aria-label="添加附件"
+            title="添加文本附件"
+            onClick={onPickFile}
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <rect x="3" y="3" width="10" height="10" rx="2.5" />
-            </svg>
-          </button>
-        ) : (
-          <button type="button" className="composer__send" aria-label="发送" onClick={handleSend}>
             <svg
-              width="20"
-              height="20"
+              width="17"
+              height="17"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -172,11 +135,97 @@ function Composer({
               strokeLinejoin="round"
               aria-hidden="true"
             >
-              <path d="m22 2-7 20-4-9-9-4Z" />
-              <path d="M22 2 11 13" />
+              <path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l8.57-8.57a4 4 0 0 1 5.66 5.66l-8.58 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
             </svg>
           </button>
-        )}
+
+          <button
+            type="button"
+            className={`composer__icon-btn${expanded ? ' composer__icon-btn--active' : ''}`}
+            aria-label={expanded ? '收起编辑区' : '展开编辑区'}
+            title={expanded ? '收起编辑区' : '展开编辑区'}
+            onClick={() => {
+              setExpanded((prev) => !prev)
+              textareaRef.current?.focus()
+            }}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              {expanded ? (
+                <>
+                  <path d="M4 14h6v6" />
+                  <path d="M20 10h-6V4" />
+                  <path d="M14 10l7-7" />
+                  <path d="M3 21l7-7" />
+                </>
+              ) : (
+                <>
+                  <path d="M15 3h6v6" />
+                  <path d="M9 21H3v-6" />
+                  <path d="M21 3l-7 7" />
+                  <path d="M3 21l7-7" />
+                </>
+              )}
+            </svg>
+          </button>
+        </div>
+
+        <div className="composer__tools-right">
+          <span className="composer__hint">Shift+Enter 换行</span>
+
+          {isGenerating ? (
+            <button
+              type="button"
+              className="composer__send composer__send--stop"
+              aria-label="停止生成"
+              title="停止生成"
+              onClick={onStop}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="10" height="10" rx="2.5" />
+              </svg>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="composer__send"
+              aria-label="发送"
+              title="发送 (Enter)"
+              disabled={!canSend}
+              onClick={handleSend}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 19V5" />
+                <path d="m5 12 7-7 7 7" />
+              </svg>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

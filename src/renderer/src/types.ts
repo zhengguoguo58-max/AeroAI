@@ -3,6 +3,7 @@ import type { StoredAttachment, StoredToolCall } from '../../shared/types'
 export {
   DEFAULT_MCP_SERVERS,
   DEFAULT_SETTINGS,
+  DEFAULT_SYSTEM_PROMPT,
   MCP_DESKTOP_COMMANDER_PACKAGE,
   MCP_FILESYSTEM_PACKAGE,
   SETTINGS_LIMITS,
@@ -15,6 +16,7 @@ export type {
   DataLocationInfo,
   DownloadOutcome,
   DownloadProgress,
+  HardwareProfile,
   McpCallOutcome,
   McpPreset,
   McpServerConfig,
@@ -37,6 +39,7 @@ export type {
   StoredMessage,
   StoredRole,
   StoredToolCall,
+  SystemPaths,
   ThinkLevel
 } from '../../shared/types'
 
@@ -56,6 +59,8 @@ export interface ChatMessage {
   time: number
   /** 生成被中断（用户点停止或连接断开），界面标注“已中断” */
   interrupted?: boolean
+  /** 触及模型单次输出或上下文长度上限（done_reason === 'length'） */
+  truncated?: boolean
 }
 
 /** checking = 正在检测，online = 通了且模型在，offline = Ollama 没开，model-missing = 模型不存在 */

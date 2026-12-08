@@ -1,64 +1,40 @@
+/* 大圆角柔雾悬浮输入岛 */
 .composer {
-  position: absolute;
-  right: var(--composer-inset-x);
-  bottom: var(--composer-inset-bottom);
-  left: var(--composer-inset-x);
-  display: flex;
-  min-height: 64px;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-composer);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-composer);
-}
-
-.composer__row {
   display: flex;
   width: 100%;
-  align-items: flex-end;
-  gap: 6px;
+  max-width: var(--content-max-width);
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-composer);
+  background: var(--bg-composer);
+  backdrop-filter: blur(24px);
+  box-shadow: var(--shadow-composer);
+  transition:
+    border-color 220ms var(--ease-spring),
+    box-shadow 220ms var(--ease-spring),
+    transform 220ms var(--ease-spring);
 }
 
 .composer:focus-within {
-  border-color: var(--border);
-  box-shadow: var(--shadow-composer), var(--focus-ring);
-}
-
-.composer__icon-btn {
-  display: flex;
-  width: 40px;
-  height: 44px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-row);
-  color: var(--text-2);
-  transition:
-    background-color 140ms ease,
-    color 140ms ease;
-}
-
-.composer__icon-btn:hover {
-  background: var(--bg-app);
-  color: var(--text-1);
-}
-
-.composer__icon-btn:active {
-  filter: brightness(0.92);
+  border-color: var(--accent-border);
+  box-shadow:
+    var(--shadow-composer),
+    0 0 0 3px rgba(132, 174, 255, 0.16),
+    0 12px 32px rgba(91, 140, 255, 0.12);
 }
 
 .composer__input {
-  flex: 1;
-  min-width: 0;
-  max-height: 136px;
-  padding: 10px 4px;
+  width: 100%;
+  min-height: 26px;
+  max-height: 296px;
+  padding: 2px 4px;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--text-1);
-  font-size: 15px;
+  font-size: 14.5px;
   line-height: 24px;
   resize: none;
   overflow-y: auto;
@@ -69,49 +45,109 @@
   color: var(--text-3);
 }
 
+.composer__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.composer__tools-left,
+.composer__tools-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.composer__icon-btn {
+  display: flex;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+  color: var(--text-2);
+  transition:
+    background-color 180ms var(--ease-spring),
+    color 180ms ease,
+    transform 180ms var(--ease-spring);
+}
+
+.composer__icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+  transform: scale(1.05);
+}
+
+.composer__icon-btn--active {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.composer__hint {
+  margin-right: 4px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
 .composer__send {
   display: flex;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-send);
-  background: var(--accent);
-  color: var(--text-1);
+  background: var(--accent-gradient);
+  color: var(--text-on-accent);
+  box-shadow: 0 4px 14px rgba(91, 140, 255, 0.36);
   transition:
-    background-color 140ms ease,
-    transform 100ms ease;
+    transform 200ms var(--ease-spring),
+    filter 180ms ease,
+    box-shadow 200ms var(--ease-spring),
+    opacity 180ms ease;
 }
 
-.composer__send:hover {
-  background: var(--accent-bright);
+.composer__send:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 6px 20px rgba(91, 140, 255, 0.48);
+  transform: scale(1.06);
 }
 
-.composer__send:active {
-  transform: scale(0.95);
-  background: var(--accent);
+.composer__send:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.composer__send:disabled {
+  background: var(--bg-hover);
+  color: var(--text-3);
+  box-shadow: none;
+  cursor: default;
 }
 
 .composer__send--stop {
-  background: var(--accent);
+  background: var(--danger);
+  box-shadow: 0 4px 14px rgba(248, 113, 113, 0.32);
 }
 
 .composer__send--stop:hover {
-  background: var(--accent-bright);
+  background: var(--danger);
+  filter: brightness(1.08);
+  transform: scale(1.06);
 }
 
-/* 附件条：显示在输入框上方 */
+/* 附件条 */
 .composer__attachment {
   display: flex;
   max-width: 100%;
   align-items: center;
   gap: 8px;
   align-self: flex-start;
-  padding: 4px 6px 4px 10px;
+  padding: 5px 8px 5px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-app);
+  border-radius: 11px;
+  background: var(--bg-elevated);
   color: var(--text-2);
   font-size: 12px;
   line-height: 1.5;
@@ -135,15 +171,15 @@
   height: 18px;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: 50%;
   color: var(--text-3);
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .composer__attachment-remove:hover {
-  background: var(--bg-elevated);
+  background: var(--bg-hover);
   color: var(--text-1);
 }
 

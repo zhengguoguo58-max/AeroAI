@@ -1,29 +1,37 @@
-/* MCP 服务列表与添加表单 */
+/* MCP 服务卡片与表单 */
 .mcp {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 14px;
 }
 
 .mcp__empty {
   margin: 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card);
   color: var(--text-3);
-  font-size: 12px;
+  font-size: 12.5px;
+  text-align: center;
 }
 
 .mcp__row {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 15px 18px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-row);
+  border-radius: var(--radius-card);
   background: var(--bg-elevated);
+  transition: border-color 140ms ease;
+}
+
+.mcp__row:hover {
+  border-color: var(--border-strong);
 }
 
 .mcp__row--off {
-  opacity: 0.72;
+  opacity: 0.78;
 }
 
 .mcp__row-head {
@@ -34,7 +42,7 @@
 
 .mcp__name {
   color: var(--text-1);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -42,14 +50,15 @@
   padding: 1px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  color: var(--text-3);
+  background: var(--bg-app);
+  color: var(--text-2);
   font-size: 11px;
   line-height: 18px;
 }
 
 .mcp__badge--preset {
   border-color: transparent;
-  background: rgba(47, 124, 246, 0.16);
+  background: var(--accent-soft);
   color: var(--accent-bright);
 }
 
@@ -59,9 +68,12 @@
 
 .mcp__cmd {
   overflow: hidden;
-  color: var(--text-3);
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  font-size: 11px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--bg-app);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -74,7 +86,7 @@
 }
 
 .mcp__dirs-label {
-  color: var(--text-2);
+  color: var(--text-3);
   font-size: 12px;
 }
 
@@ -82,11 +94,12 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 4px 2px 8px;
+  padding: 2px 4px 2px 9px;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--bg-app);
   color: var(--text-2);
+  font-family: var(--font-mono);
   font-size: 11px;
 }
 
@@ -99,13 +112,14 @@
 }
 
 .mcp__dir button:hover {
-  background: var(--bg-elevated);
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
 .mcp__link {
   color: var(--accent-bright);
   font-size: 12px;
+  font-weight: 500;
 }
 
 .mcp__link:hover {
@@ -117,6 +131,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  padding-top: 2px;
 }
 
 .mcp__state {
@@ -131,6 +146,7 @@
 
 .mcp__state--on {
   color: var(--status-green);
+  font-weight: 500;
 }
 
 .mcp__row-actions {
@@ -139,41 +155,54 @@
 }
 
 .mcp__action {
-  height: 26px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 11px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: 7px;
+  background: var(--bg-app);
   color: var(--text-2);
   font-size: 12px;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
 }
 
 .mcp__action:hover:not(:disabled) {
-  background: var(--bg-app);
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
   color: var(--text-1);
 }
 
 .mcp__action:disabled {
   cursor: default;
-  opacity: 0.6;
+  opacity: 0.55;
 }
 
 .mcp__action--danger {
-  border-color: var(--danger);
+  border-color: transparent;
+  background: var(--danger-soft);
   color: var(--danger);
+}
+
+.mcp__action--danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--text-on-accent);
 }
 
 .mcp__result {
   margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(34, 197, 94, 0.1);
   color: var(--status-green);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
   word-break: break-all;
 }
 
 .mcp__result--error {
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -181,9 +210,9 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-row);
+  padding: 16px 18px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-card);
   background: var(--bg-elevated);
 }
 
@@ -200,9 +229,9 @@
 }
 
 .mcp__label {
-  min-width: 88px;
+  min-width: 84px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .mcp__field .settings__input {
@@ -210,30 +239,34 @@
 }
 
 .mcp__textarea {
-  min-height: 64px;
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  min-height: 68px;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
 .mcp__form-actions {
   display: flex;
   gap: 8px;
+  padding-top: 4px;
 }
 
 .mcp__add {
   align-self: flex-start;
-  height: 32px;
-  padding: 0 14px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-pill);
+  height: 34px;
+  padding: 0 15px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
   transition:
-    border-color 120ms ease,
-    color 120ms ease;
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .mcp__add:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
   color: var(--accent-bright);
 }

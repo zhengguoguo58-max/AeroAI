@@ -1,4 +1,7 @@
 import { useEffect, useRef } from 'react'
+import avatarHappy from '../assets/mascot/avatar-happy.png'
+import avatarThinking from '../assets/mascot/avatar-thinking.png'
+import avatarStar from '../assets/mascot/avatar-star.png'
 import Markdown from './Markdown'
 import CopyButton from './CopyButton'
 import type { ChatMessage } from '../types'
@@ -9,13 +12,15 @@ interface ChatViewProps {
   isGenerating: boolean
   error: string | null
   onRegenerate: () => void
+  onContinue: () => void
 }
 
 function ChatView({
   messages,
   isGenerating,
   error,
-  onRegenerate
+  onRegenerate,
+  onContinue
 }: ChatViewProps): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -44,8 +49,31 @@ function ChatView({
           const showActions = message.role === 'assistant' && !streaming && (hasContent || hasTools)
           const canRegenerate = showActions && index === lastAssistantIndex && !isGenerating
 
+          const hasRunningTool = (message.tools ?? []).some((tool) => tool.status === 'running')
+          const hasCompletedTool =
+            hasTools && (message.tools ?? []).every((tool) => tool.status === 'ok')
+          const avatarSrc =
+            streaming || hasRunningTool
+              ? avatarThinking
+              : hasCompletedTool
+                ? avatarStar
+                : avatarHappy
+
           return (
             <div key={message.id} className={`message message--${message.role}`}>
+              {message.role === 'assistant' ? (
+                <div className="message__header">
+                  <span
+                    className={`message__avatar${streaming || hasRunningTool ? ' message__avatar--active' : ''}`}
+                    aria-hidden="true"
+                  >
+                    <img className="message__avatar-img" src={avatarSrc} alt="" draggable={false} />
+                  </span>
+                  <span className="message__author">AERO AI</span>
+                  {streaming ? <span className="message__streaming-tag">生成中…</span> : null}
+                </div>
+              ) : null}
+
               <div className="message__body">
                 {hasTools ? (
                   <div className="tool-calls">
@@ -102,11 +130,38 @@ function ChatView({
                   </>
                 )}
                 {message.interrupted ? <span className="message__interrupted">已中断</span> : null}
+                {message.truncated ? (
+                  <span className="message__interrupted">
+                    已达单次输出上限，可点击下方「继续生成」
+                  </span>
+                ) : null}
               </div>
 
               {showActions ? (
                 <div className="message__actions">
                   {hasContent ? <CopyButton text={message.content} /> : null}
+                  {canRegenerate && hasContent && (message.truncated || message.interrupted) ? (
+                    <button
+                      type="button"
+                      className="message__action message__action--primary"
+                      onClick={onContinue}
+                    >
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M5 12h14M13 5l7 7-7 7" />
+                      </svg>
+                      继续生成
+                    </button>
+                  ) : null}
                   {canRegenerate ? (
                     <button type="button" className="message__action" onClick={onRegenerate}>
                       <svg

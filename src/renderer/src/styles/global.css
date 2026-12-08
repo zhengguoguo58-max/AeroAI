@@ -13,11 +13,12 @@ body,
 body {
   margin: 0;
   overflow: hidden;
-  background: var(--bg-app);
+  background: var(--bg-shell);
   color: var(--text-1);
   font-family: var(--font-ui);
   font-size: 14px;
-  line-height: 1.7;
+  line-height: 1.65;
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
@@ -50,26 +51,32 @@ svg {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-thumb {
   border-radius: var(--radius-pill);
-  background: var(--border);
+  background: var(--border-strong);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-3);
 }
 
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
-/* 应用外壳：左栏固定 288px + 右栏自适应 */
+/* Arc 风格柔和外壳：零生硬直线，主区作为大圆角悬浮画布浮在外壳之中 */
 .app-shell {
   display: flex;
   width: 100vw;
   height: 100vh;
+  padding: 8px 8px 8px 0;
   overflow: hidden;
-  background: var(--bg-app);
+  background-color: var(--bg-shell);
+  background-image: var(--bg-shell-glow);
 }
 
 .main-area {
@@ -78,8 +85,12 @@ svg {
   flex: 1;
   min-width: 0;
   flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-canvas);
   background-color: var(--bg-app);
   background-image: var(--bg-main-glow);
+  box-shadow: var(--shadow-canvas);
 }
 
 /* 主区内容：欢迎区垂直居中，底部留出输入框高度 */
@@ -89,7 +100,7 @@ svg {
   min-height: 0;
   align-items: center;
   justify-content: center;
-  padding: 0 var(--composer-inset-x) 132px;
+  padding: 0 var(--composer-inset-x) 160px;
 }
 
 /* 对话状态：内容区交给 ChatView 自己滚动 */
@@ -104,4 +115,30 @@ svg {
   align-items: stretch;
   padding: 0;
   overflow: hidden;
+}
+
+/* 底部渐变遮罩，让滚动消息在输入岛后自然淡出 */
+.composer-dock {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  padding: 32px var(--composer-inset-x) var(--composer-inset-bottom);
+  background: var(--bg-bottom-fade);
+  pointer-events: none;
+}
+
+.composer-dock > * {
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

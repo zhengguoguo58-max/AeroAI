@@ -5,6 +5,7 @@ import type {
   DataLocationInfo,
   DownloadOutcome,
   DownloadProgress,
+  HardwareProfile,
   McpCallOutcome,
   McpServerConfig,
   McpServerStatus,
@@ -17,7 +18,8 @@ import type {
   PickGgufOutcome,
   PickLocationOutcome,
   Settings,
-  SetupInfo
+  SetupInfo,
+  SystemPaths
 } from '../shared/types'
 
 export interface WindowControlsApi {
@@ -39,6 +41,11 @@ export interface SettingsApi {
 
 export interface FilesApi {
   pickTextFile: () => Promise<PickFileOutcome>
+}
+
+export interface SystemApi {
+  paths: () => Promise<SystemPaths>
+  hardware: () => Promise<HardwareProfile>
 }
 
 export interface McpApi {
@@ -88,6 +95,7 @@ export interface AeroApi {
   conversations: ConversationsApi
   settings: SettingsApi
   files: FilesApi
+  system: SystemApi
   ollama: OllamaApi
   setup: SetupApi
   dataLocation: DataLocationApi

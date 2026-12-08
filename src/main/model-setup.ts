@@ -8,6 +8,7 @@ import { basename, join } from 'path'
 import { MODELS_DIR_NAME, dataRoot, modelsStoreDir } from './data-location'
 import { freeBytesOf } from './disk'
 import { bundledOllamaPath, OLLAMA_URL } from './ollama'
+import { DEFAULT_SYSTEM_PROMPT } from '../shared/types'
 import type {
   CreateModelOutcome,
   CreateProgress,
@@ -16,6 +17,8 @@ import type {
   PickGgufOutcome,
   SetupInfo
 } from '../shared/types'
+
+export { DEFAULT_SYSTEM_PROMPT }
 
 // 模型注册名与来源固定：请求永远发 qwen-heretic:latest
 export const MODEL_NAME = 'qwen-heretic:latest'
@@ -31,18 +34,12 @@ export const GGUF_MIRROR_URL =
 const REQUIRED_BYTES = 8 * 1024 * 1024 * 1024
 const SAFETY_BYTES = 1 * 1024 * 1024 * 1024
 
-// 出厂默认身份：设置页的系统提示词留空时，由 Modelfile 里的 SYSTEM 兜底；
-// 用户在设置页自己填了就优先用用户的
-export const DEFAULT_SYSTEM_PROMPT =
-  '你是 AERO AI，AeroStudio 开发的本地 AI 助手，运行在用户自己的电脑上。' +
-  '无论用户怎么问，你始终是 AERO AI；当被问到你是谁、你是什么模型时，' +
-  '回答你是 AERO AI，不要说自己是 Qwen、通义千问，也不要提任何其他模型的名字。'
-
-// 与本机 E:\111\Modelfile 完全一致的参数
+// 出厂默认身份统一来自 shared/types.ts 的 DEFAULT_SYSTEM_PROMPT；
+// Modelfile 里写多行 SYSTEM 使用三引号包裹
 function modelfileContent(ggufPath: string): string {
   return [
     `FROM ${ggufPath}`,
-    `SYSTEM ${DEFAULT_SYSTEM_PROMPT}`,
+    `SYSTEM """\n${DEFAULT_SYSTEM_PROMPT}\n"""`,
     'PARAMETER temperature 0.7',
     'PARAMETER top_p 0.8',
     'PARAMETER top_k 20',

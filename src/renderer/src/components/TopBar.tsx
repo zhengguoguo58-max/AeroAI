@@ -1,7 +1,10 @@
+import type { ConnectionStatus } from '../types'
 import './TopBar.css'
 
 interface TopBarProps {
   displayName: string
+  status: ConnectionStatus
+  onOpenSettings: () => void
 }
 
 function WindowControls(): React.JSX.Element {
@@ -14,16 +17,16 @@ function WindowControls(): React.JSX.Element {
         onClick={() => window.api.windowControls.minimize()}
       >
         <svg
-          width="12"
-          height="12"
+          width="11"
+          height="11"
           viewBox="0 0 12 12"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.2"
+          strokeWidth="1.25"
           strokeLinecap="round"
           aria-hidden="true"
         >
-          <path d="M2.5 6h7" />
+          <path d="M2 6h8" />
         </svg>
       </button>
 
@@ -34,16 +37,16 @@ function WindowControls(): React.JSX.Element {
         onClick={() => window.api.windowControls.maximize()}
       >
         <svg
-          width="12"
-          height="12"
+          width="11"
+          height="11"
           viewBox="0 0 12 12"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.2"
+          strokeWidth="1.25"
           strokeLinejoin="round"
           aria-hidden="true"
         >
-          <rect x="2.5" y="2.5" width="7" height="7" rx="1" />
+          <rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2" />
         </svg>
       </button>
 
@@ -54,12 +57,12 @@ function WindowControls(): React.JSX.Element {
         onClick={() => window.api.windowControls.close()}
       >
         <svg
-          width="12"
-          height="12"
+          width="11"
+          height="11"
           viewBox="0 0 12 12"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.2"
+          strokeWidth="1.25"
           strokeLinecap="round"
           aria-hidden="true"
         >
@@ -70,47 +73,25 @@ function WindowControls(): React.JSX.Element {
   )
 }
 
-function TopBar({ displayName }: TopBarProps): React.JSX.Element {
+function TopBar({ displayName, status, onOpenSettings }: TopBarProps): React.JSX.Element {
+  const online = status === 'online'
+
   return (
     <header className="topbar">
       <div className="topbar__left">
-        <button type="button" className="model-pill" title={displayName}>
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        <button
+          type="button"
+          className="model-pill"
+          title={`当前模型：${displayName}（点击前往设置）`}
+          onClick={onOpenSettings}
+        >
+          <span
+            className={`model-pill__dot${online ? '' : ' model-pill__dot--offline'}`}
             aria-hidden="true"
-          >
-            <path d="M12 3.2 20 7.6v8.8L12 20.8 4 16.4V7.6L12 3.2Z" />
-            <path d="M4 7.6 12 12l8-4.4" />
-            <path d="M12 12v8.8" />
-          </svg>
+          />
           <span className="model-pill__name">{displayName}</span>
-          <svg
-            className="model-pill__chevron"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M6 9.5l6 6 6-6" />
-          </svg>
+          <span className="model-pill__tag">本地</span>
         </button>
-
-        <div className="status-pill">
-          <span className="status-pill__dot" />
-          <span>本地模型</span>
-        </div>
       </div>
 
       <WindowControls />

@@ -1,0 +1,231 @@
+/* AERO AI 开机启动动画：星云光环 + 透明精灵悬浮入场 + 无缝淡出 */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--bg-shell);
+  -webkit-app-region: drag;
+  transition:
+    opacity 420ms var(--ease-spring),
+    transform 420ms var(--ease-spring),
+    filter 420ms var(--ease-spring);
+}
+
+.splash--exiting {
+  opacity: 0;
+  transform: scale(1.03);
+  filter: blur(6px);
+  pointer-events: none;
+}
+
+.splash__ambient {
+  position: absolute;
+  width: 540px;
+  height: 540px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(91, 140, 255, 0.24) 0%,
+    rgba(155, 140, 255, 0.12) 45%,
+    transparent 72%
+  );
+  filter: blur(42px);
+  animation: splash-ambient-breathe 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.splash__ambient--secondary {
+  width: 360px;
+  height: 360px;
+  transform: translate(110px, 70px);
+  background: radial-gradient(
+    circle,
+    rgba(155, 140, 255, 0.2) 0%,
+    rgba(91, 140, 255, 0.08) 50%,
+    transparent 74%
+  );
+  animation-delay: -1.6s;
+}
+
+.splash__center {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.splash__mascot-wrap {
+  position: relative;
+  display: flex;
+  width: 176px;
+  height: 192px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.splash__ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgba(132, 174, 255, 0.22);
+  pointer-events: none;
+}
+
+.splash__ring--outer {
+  width: 168px;
+  height: 168px;
+  animation: splash-ring-pulse 2.6s var(--ease-spring) infinite;
+}
+
+.splash__ring--inner {
+  width: 128px;
+  height: 128px;
+  border-color: rgba(155, 140, 255, 0.26);
+  animation: splash-ring-pulse 2.6s var(--ease-spring) 0.55s infinite;
+}
+
+.splash__mascot {
+  position: relative;
+  width: 146px;
+  height: 176px;
+  object-fit: contain;
+  filter: drop-shadow(0 16px 34px rgba(91, 140, 255, 0.34));
+  animation:
+    splash-mascot-in 680ms var(--ease-spring) both,
+    splash-mascot-float 3.4s ease-in-out 680ms infinite;
+}
+
+.splash__brand {
+  margin: 0;
+  background: linear-gradient(135deg, var(--text-1) 20%, var(--accent-bright) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 5px;
+  text-indent: 5px;
+  animation: splash-brand-in 650ms var(--ease-spring) 120ms both;
+}
+
+.splash__tagline {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  letter-spacing: 1.8px;
+  animation: splash-fade-up 550ms var(--ease-spring) 220ms both;
+}
+
+.splash__loader {
+  position: relative;
+  width: 168px;
+  height: 3px;
+  margin-top: 26px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  animation: splash-fade-up 500ms var(--ease-spring) 300ms both;
+}
+
+.splash__loader-bar {
+  width: 44%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent-gradient);
+  box-shadow: 0 0 12px rgba(91, 140, 255, 0.55);
+  animation: splash-loader-slide 1.25s ease-in-out infinite;
+}
+
+.splash__status {
+  margin: 12px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  animation: splash-fade-up 500ms var(--ease-spring) 340ms both;
+}
+
+@keyframes splash-ambient-breathe {
+  0%,
+  100% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes splash-ring-pulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  40% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+}
+
+@keyframes splash-mascot-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes splash-mascot-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes splash-brand-in {
+  from {
+    opacity: 0;
+    letter-spacing: 10px;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    letter-spacing: 5px;
+    transform: translateY(0);
+  }
+}
+
+@keyframes splash-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes splash-loader-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
