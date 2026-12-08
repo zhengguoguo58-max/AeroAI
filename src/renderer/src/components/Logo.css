@@ -1,0 +1,12 @@
+.logo {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.logo__face--left {
+  fill: var(--accent-bright);
+}
+
+.logo__face--right {
+  fill: var(--accent);
+}

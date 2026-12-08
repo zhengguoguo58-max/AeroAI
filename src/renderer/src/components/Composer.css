@@ -1,0 +1,156 @@
+.composer {
+  position: absolute;
+  right: var(--composer-inset-x);
+  bottom: var(--composer-inset-bottom);
+  left: var(--composer-inset-x);
+  display: flex;
+  min-height: 64px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-composer);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-composer);
+}
+
+.composer__row {
+  display: flex;
+  width: 100%;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.composer:focus-within {
+  border-color: var(--border);
+  box-shadow: var(--shadow-composer), var(--focus-ring);
+}
+
+.composer__icon-btn {
+  display: flex;
+  width: 40px;
+  height: 44px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-row);
+  color: var(--text-2);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.composer__icon-btn:hover {
+  background: var(--bg-app);
+  color: var(--text-1);
+}
+
+.composer__icon-btn:active {
+  filter: brightness(0.92);
+}
+
+.composer__input {
+  flex: 1;
+  min-width: 0;
+  max-height: 136px;
+  padding: 10px 4px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-1);
+  font-size: 15px;
+  line-height: 24px;
+  resize: none;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.composer__input::placeholder {
+  color: var(--text-3);
+}
+
+.composer__send {
+  display: flex;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-send);
+  background: var(--accent);
+  color: var(--text-1);
+  transition:
+    background-color 140ms ease,
+    transform 100ms ease;
+}
+
+.composer__send:hover {
+  background: var(--accent-bright);
+}
+
+.composer__send:active {
+  transform: scale(0.95);
+  background: var(--accent);
+}
+
+.composer__send--stop {
+  background: var(--accent);
+}
+
+.composer__send--stop:hover {
+  background: var(--accent-bright);
+}
+
+/* 附件条：显示在输入框上方 */
+.composer__attachment {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-app);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.composer__attachment-name {
+  max-width: 320px;
+  overflow: hidden;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer__attachment-note {
+  color: var(--text-3);
+}
+
+.composer__attachment-remove {
+  display: flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--text-3);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.composer__attachment-remove:hover {
+  background: var(--bg-elevated);
+  color: var(--text-1);
+}
+
+.composer__error {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+}

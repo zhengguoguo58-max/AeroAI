@@ -1,0 +1,38 @@
+/* AERO AI 设计变量：全软件唯一出处，组件内禁止写裸颜色值 */
+:root {
+  /* 颜色 */
+  --bg-app: #0b0d12;
+  --bg-sidebar: #12151d;
+  --bg-elevated: #171b24;
+  --border: #232936;
+  --accent: #2f7cf6;
+  --accent-bright: #4da3ff;
+  --text-1: #f2f5f9;
+  --text-2: #9aa4b2;
+  --text-3: #5f6875;
+  --status-green: #22c55e;
+  --danger: #e5484d;
+
+  /* 字体 */
+  --font-ui: 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+
+  /* 尺寸 */
+  --sidebar-width: 288px;
+  --topbar-height: 56px;
+  --composer-inset-x: 24px;
+  --composer-inset-bottom: 20px;
+  --radius-pill: 999px;
+  --radius-composer: 28px;
+  --radius-send: 14px;
+  --radius-row: 12px;
+
+  /* 效果（带颜色的效果值同样只写在这里） */
+  --bg-main-glow: radial-gradient(
+    1100px 620px at 76% -12%,
+    rgba(47, 124, 246, 0.07),
+    transparent 62%
+  );
+  --shadow-composer: 0 18px 42px rgba(3, 6, 12, 0.5);
+  --focus-ring: 0 0 0 3px rgba(77, 163, 255, 0.18);
+  --status-dot-glow: 0 0 0 3px rgba(34, 197, 94, 0.12);
+}

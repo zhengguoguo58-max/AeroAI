@@ -1,0 +1,17 @@
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  color: var(--text-3);
+  font-size: 12px;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.copy-button:hover {
+  background: var(--bg-elevated);
+  color: var(--text-1);
+}
