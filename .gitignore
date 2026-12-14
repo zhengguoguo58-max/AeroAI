@@ -6,4 +6,6 @@ aero-ai-design-plan*.pdf
 design-reference.png
 .DS_Store
 .eslintcache
+.codegraph/
+.vscode/
 *.log*

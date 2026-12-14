@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen } from 'electron'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
-import { cpSync, existsSync, mkdirSync } from 'fs'
+import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { listConversations, removeConversation, saveConversation } from './conversations'
@@ -83,12 +83,75 @@ function prepareUserData(): void {
 
 prepareUserData()
 
+// 崩溃日志：落到 <userData>/logs/crash.log，避免新环境下静默闪退无迹可寻
+function logCrash(source: string, error: unknown): void {
+  try {
+    const logDir = join(app.getPath('userData'), 'logs')
+    mkdirSync(logDir, { recursive: true })
+    const message = error instanceof Error ? (error.stack ?? error.message) : String(error)
+    appendFileSync(join(logDir, 'crash.log'), `[${new Date().toISOString()}] [${source}] ${message}\n`)
+  } catch {
+    // 写日志本身绝不能二次抛错
+  }
+}
+
+process.on('uncaughtException', (error) => {
+  console.error('[aero] uncaughtException:', error)
+  logCrash('uncaughtException', error)
+})
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[aero] unhandledRejection:', reason)
+  logCrash('unhandledRejection', reason)
+})
+
+// GPU 兼容兜底：支持环境变量强制软渲染，或在检测到上次 GPU 进程崩溃后自动关闭硬件加速，避免虚拟机/RDP/老驱动黑屏死循环
+const gpuFallbackFlag = join(app.getPath('appData'), USER_DATA_FOLDER, 'gpu-fallback.flag')
+if (process.env.AEROAI_DISABLE_GPU === '1' || existsSync(gpuFallbackFlag)) {
+  app.disableHardwareAcceleration()
+}
+
+// 单实例锁：避免重复启动导致多个窗口并发读写数据文件或争抢 Ollama 端口
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
+}
+
+let mainWindowRef: BrowserWindow | null = null
+
+app.on('second-instance', () => {
+  const win = mainWindowRef ?? BrowserWindow.getAllWindows()[0]
+  if (!win || win.isDestroyed()) return
+  if (win.isMinimized()) win.restore()
+  if (!win.isVisible()) win.show()
+  win.focus()
+})
+
+app.on('child-process-gone', (_event, details) => {
+  if (details.type === 'GPU' && details.reason !== 'clean-exit') {
+    logCrash('gpu-process-gone', `${details.reason} (exitCode=${details.exitCode})`)
+    try {
+      mkdirSync(join(app.getPath('appData'), USER_DATA_FOLDER), { recursive: true })
+      writeFileSync(gpuFallbackFlag, `${new Date().toISOString()} ${details.reason}\n`, 'utf-8')
+    } catch {
+      // 忽略写入失败
+    }
+  }
+})
+
 function createWindow(): void {
+  // 按当前主屏工作区动态约束窗口尺寸，避免 1366x768 + 125%/150% DPI 笔记本溢出屏幕
+  const workArea = screen.getPrimaryDisplay().workAreaSize
+  const width = Math.min(1280, Math.max(760, workArea.width - 40))
+  const height = Math.min(800, Math.max(520, workArea.height - 40))
+  const minWidth = Math.min(1024, width)
+  const minHeight = Math.min(640, height)
+
   const mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 1024,
-    minHeight: 640,
+    width,
+    height,
+    minWidth,
+    minHeight,
     show: false,
     frame: false,
     backgroundColor: '#10131D',
@@ -102,8 +165,29 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+  mainWindowRef = mainWindow
+
+  const showWindowSafely = (): void => {
+    if (!mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.show()
+    }
+  }
+
+  mainWindow.once('ready-to-show', showWindowSafely)
+  // 软渲染或低配环境下若 ready-to-show 延迟，2.5 秒兜底展示窗口，避免永远停在后台
+  const showFallbackTimer = setTimeout(showWindowSafely, 2500)
+  mainWindow.on('closed', () => {
+    clearTimeout(showFallbackTimer)
+    if (mainWindowRef === mainWindow) mainWindowRef = null
+  })
+
+  let rendererReloaded = false
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    logCrash('render-process-gone', `${details.reason} (exitCode=${details.exitCode})`)
+    if (!rendererReloaded && !mainWindow.isDestroyed()) {
+      rendererReloaded = true
+      mainWindow.reload()
+    }
   })
 
   // HMR for renderer base on electron-vite cli.
@@ -264,6 +348,7 @@ function registerDataLocationIpc(): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
+if (gotSingleInstanceLock) {
 app.whenReady().then(() => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.aeroai.app')
@@ -306,6 +391,7 @@ app.whenReady().then(() => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
+}
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits

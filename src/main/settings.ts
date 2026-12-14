@@ -17,8 +17,12 @@ let writeQueue: Promise<unknown> = Promise.resolve()
 export async function readSettings(): Promise<Settings> {
   const file = settingsFile()
   if (!existsSync(file)) {
-    // 首次在新电脑上启动时，按当前硬件自动采用推荐上下文长度
-    const hardware = await detectHardwareProfile().catch(() => null)
+    // 首次在新电脑上启动时，按当前硬件自动采用推荐上下文长度；
+    // 最多等待 1.2 秒，避免无 N 卡机器上 PowerShell 探测拖慢首屏启动
+    const hardware = await Promise.race([
+      detectHardwareProfile().catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200))
+    ])
     return {
       ...DEFAULT_SETTINGS,
       num_ctx: hardware?.recommendedCtx ?? DEFAULT_SETTINGS.num_ctx
